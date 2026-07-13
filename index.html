@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DawnWatch — Community Health &amp; Livestock Early Warning</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #1B2338;
+    --bg-2: #232B45;
+    --gold: #E0A845;
+    --gold-dim: #B98935;
+    --green: #5C7A5E;
+    --clay: #C1512D;
+    --bone: #F5F1E8;
+    --bone-dim: #C9C4B6;
+    --slate: #8A90A3;
+    --line: rgba(245,241,232,0.12);
+    --radius: 14px;
+    --shadow: 0 10px 30px rgba(0,0,0,0.35);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background: radial-gradient(1200px 600px at 15% -10%, rgba(224,168,69,0.10), transparent 60%),
+                radial-gradient(1000px 500px at 100% 0%, rgba(92,122,94,0.08), transparent 55%),
+                var(--bg);
+    color: var(--bone);
+    font-family: 'Inter', sans-serif;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,h2,h3,.display{
+    font-family: 'Fraunces', serif;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  mono, .mono{ font-family: 'IBM Plex Mono', monospace; }
+  a{ color: var(--gold); }
+
+  #app{ max-width: 1080px; margin: 0 auto; padding: 0 0 60px; }
+
+  /* ---------- Header ---------- */
+  header{
+    display:flex; align-items:center; justify-content:space-between;
+    padding: 22px 20px 14px;
+    gap: 12px; flex-wrap: wrap;
+  }
+  .brand{ display:flex; align-items:center; gap:12px; }
+  .brand svg{ flex-shrink:0; }
+  .brand .name{ font-size: 1.5rem; margin:0; line-height:1; }
+  .brand .tagline{ color: var(--slate); font-size: 0.78rem; margin-top:4px; letter-spacing:0.02em; }
+  .brand .tagline .pulse-count{ color: var(--gold); font-family:'IBM Plex Mono'; }
+
+  nav.tabs{ display:flex; gap:6px; background: rgba(0,0,0,0.2); padding:4px; border-radius: 999px; }
+  nav.tabs button{
+    border:none; background:transparent; color: var(--bone-dim);
+    padding: 9px 18px; border-radius: 999px; font-family:'Inter'; font-weight:600;
+    font-size: 0.88rem; cursor:pointer; transition: all .2s ease;
+  }
+  nav.tabs button.active{ background: var(--gold); color: #1B2338; }
+  nav.tabs button:focus-visible{ outline: 2px solid var(--bone); outline-offset:2px; }
+
+  /* ---------- Horizon bar (signature element) ---------- */
+  .horizon-wrap{ padding: 0 20px; margin-bottom: 6px; }
+  .horizon{
+    position: relative; height: 10px; border-radius: 999px; overflow: visible;
+    background: linear-gradient(90deg, #232B45 0%, #4A4160 28%, var(--gold-dim) 55%, var(--gold) 72%, var(--clay) 100%);
+  }
+  .horizon::before{
+    content:''; position:absolute; left:0; right:0; top:-3px; bottom:-3px;
+    border-radius:999px; box-shadow: inset 0 0 0 1px rgba(245,241,232,0.06);
+    pointer-events:none;
+  }
+  .horizon .tick{
+    position:absolute; top:14px; width:1px; height:6px; background: var(--line);
+  }
+  .horizon .sun{
+    position:absolute; top:50%; width:18px; height:18px; border-radius:50%;
+    background: radial-gradient(circle at 35% 35%, #fff8e8, var(--gold) 60%, var(--clay) 130%);
+    transform: translate(-50%,-50%);
+    box-shadow: 0 0 14px rgba(224,168,69,0.7);
+    transition: left 1.2s cubic-bezier(.4,0,.2,1);
+    left: 15%;
+  }
+  .horizon-label{
+    display:flex; justify-content:space-between; font-size:0.7rem; color:var(--slate);
+    margin-top:10px; letter-spacing:0.03em; text-transform:uppercase;
+  }
+  .horizon-status{
+    text-align:center; font-size:0.82rem; margin-top:2px; color: var(--bone-dim);
+  }
+  .horizon-status b{ color: var(--bone); }
+
+  section{ display:none; padding: 18px 20px 0; }
+  section.active{ display:block; animation: fadein .35s ease; }
+  @keyframes fadein{ from{ opacity:0; transform: translateY(4px);} to{ opacity:1; transform:none; } }
+
+  .card{
+    background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 20px; margin-bottom: 16px; box-shadow: var(--shadow);
+  }
+  .card h2{ font-size:1.15rem; margin: 0 0 4px; }
+  .card p.sub{ color: var(--slate); font-size: 0.85rem; margin: 0 0 16px; }
+  .card .eyebrow{
+    font-family:'IBM Plex Mono'; font-size:0.68rem; text-transform:uppercase; letter-spacing:0.08em;
+    color: var(--gold-dim); margin: 0 0 6px;
+  }
+
+  /* ---------- Stat strip (dashboard) ---------- */
+  .stat-strip{ display:grid; grid-template-columns: repeat(3,1fr); gap:12px; margin-bottom:16px; }
+  .stat-card{
+    background: var(--bg-2); border:1px solid var(--line); border-radius: var(--radius);
+    padding: 16px 18px; box-shadow: var(--shadow);
+  }
+  .stat-card .num{ font-family:'Fraunces'; font-size:1.9rem; font-weight:600; line-height:1; }
+  .stat-card .lbl{ color: var(--slate); font-size:0.74rem; text-transform:uppercase; letter-spacing:0.05em; margin-top:6px; }
+  .stat-card.alert .num{ color: var(--clay); }
+  .stat-card.watch .num{ color: var(--gold); }
+  @media (max-width:600px){ .stat-strip{ grid-template-columns:1fr 1fr; } .stat-strip .stat-card:last-child{ grid-column: span 2; } }
+
+  /* ---------- Report form ---------- */
+  .segmented{ display:flex; gap:8px; margin-bottom:18px; }
+  .segmented button{
+    flex:1; padding:14px 10px; border-radius: 10px; border:1.5px solid var(--line);
+    background: rgba(0,0,0,0.15); color: var(--bone-dim); font-family:'Inter'; font-weight:600;
+    font-size: 0.9rem; cursor:pointer; transition: all .15s ease;
+  }
+  .segmented button.active{ border-color: var(--gold); color: var(--gold); background: rgba(224,168,69,0.08); }
+  .segmented button:focus-visible{ outline: 2px solid var(--gold); outline-offset:2px; }
+
+  label.field-label{ display:block; font-size:0.78rem; text-transform:uppercase; letter-spacing:0.05em; color: var(--slate); margin: 18px 0 8px; }
+
+  select, textarea{
+    width:100%; background: rgba(0,0,0,0.2); border:1.5px solid var(--line); color: var(--bone);
+    border-radius:10px; padding: 12px 14px; font-family:'Inter'; font-size:0.95rem;
+  }
+  select:focus-visible, textarea:focus-visible{ outline: 2px solid var(--gold); outline-offset:1px; }
+  textarea{ resize: vertical; min-height:70px; }
+
+  .chip-grid{ display:flex; flex-wrap:wrap; gap:8px; }
+  .chip{
+    padding: 10px 14px; border-radius: 999px; border: 1.5px solid var(--line);
+    background: rgba(0,0,0,0.15); color: var(--bone-dim); font-size: 0.86rem; cursor:pointer;
+    transition: all .15s ease; user-select:none;
+  }
+  .chip.selected{ border-color: var(--green); background: rgba(92,122,94,0.18); color: var(--bone); }
+  .chip:focus-visible{ outline: 2px solid var(--gold); outline-offset:2px; }
+
+  .severity-row{ display:flex; gap:8px; }
+  .severity-row button{
+    flex:1; padding:12px 6px; border-radius:10px; border:1.5px solid var(--line);
+    background: rgba(0,0,0,0.15); color: var(--bone-dim); font-size:0.82rem; font-weight:600; cursor:pointer;
+  }
+  .severity-row button.selected[data-sev="1"]{ border-color: var(--green); color: var(--bone); background: rgba(92,122,94,0.2);}
+  .severity-row button.selected[data-sev="2"]{ border-color: var(--gold); color: var(--bone); background: rgba(224,168,69,0.15);}
+  .severity-row button.selected[data-sev="3"]{ border-color: var(--clay); color: var(--bone); background: rgba(193,81,45,0.2);}
+
+  .submit-btn{
+    margin-top: 22px; width:100%; padding: 15px; border:none; border-radius: 10px;
+    background: var(--gold); color:#1B2338; font-family:'Inter'; font-weight:700; font-size:1rem;
+    cursor:pointer; transition: transform .1s ease, background .2s ease;
+  }
+  .submit-btn:hover{ background:#eab554; }
+  .submit-btn:active{ transform: scale(0.99); }
+  .submit-btn:disabled{ opacity:0.5; cursor:not-allowed; }
+  .submit-btn:focus-visible{ outline: 2px solid var(--bone); outline-offset:2px; }
+
+  .offline-note{
+    margin-top:14px; font-size:0.78rem; color: var(--slate); line-height:1.5;
+    border-top: 1px dashed var(--line); padding-top: 12px;
+  }
+
+  /* recent feed */
+  .feed-item{
+    display:flex; gap:12px; padding: 12px 0; border-bottom: 1px solid var(--line);
+  }
+  .feed-item:last-child{ border-bottom:none; }
+  .feed-dot{ width:10px; height:10px; border-radius:50%; margin-top:6px; flex-shrink:0; }
+  .feed-body b{ display:block; font-size:0.9rem; }
+  .feed-body span{ color: var(--slate); font-size:0.78rem; }
+
+  /* ---------- Dashboard ---------- */
+  .dash-grid{ display:grid; grid-template-columns: 1.3fr 1fr; gap:16px; }
+  @media (max-width: 760px){ .dash-grid{ grid-template-columns: 1fr; } }
+
+  #map{ height: 360px; border-radius: var(--radius); overflow:hidden; border:1px solid var(--line); }
+
+  .legend{ display:flex; gap:16px; margin-top:10px; font-size:0.78rem; color: var(--slate); flex-wrap:wrap; }
+  .legend span{ display:inline-flex; align-items:center; gap:6px; }
+  .legend i{ width:10px; height:10px; border-radius:50%; display:inline-block; }
+
+  .alert-row{
+    display:flex; align-items:center; gap:12px; padding:12px; border-radius:10px;
+    background: rgba(0,0,0,0.15); margin-bottom:8px; border-left: 4px solid var(--slate);
+  }
+  .alert-row.calm{ border-left-color: var(--green); }
+  .alert-row.watch{ border-left-color: var(--gold); }
+  .alert-row.alert{ border-left-color: var(--clay); }
+  .alert-row .region{ font-weight:700; font-size:0.92rem; display:flex; align-items:center; gap:8px; }
+  .alert-row .meta{ color: var(--slate); font-size:0.76rem; }
+  .badge{
+    margin-left:auto; padding:4px 10px; border-radius:999px; font-size:0.7rem; font-weight:700;
+    text-transform:uppercase; letter-spacing:0.03em; font-family:'IBM Plex Mono';
+  }
+  .badge.calm{ background: rgba(92,122,94,0.25); color:#a9c7ac; }
+  .badge.watch{ background: rgba(224,168,69,0.22); color: var(--gold); }
+  .badge.alert{ background: rgba(193,81,45,0.25); color:#ff9169; }
+
+  .pulse-dot{
+    width:7px; height:7px; border-radius:50%; background: var(--clay); flex-shrink:0;
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes pulse{
+    0%{ box-shadow: 0 0 0 0 rgba(193,81,45,0.55); }
+    70%{ box-shadow: 0 0 0 7px rgba(193,81,45,0); }
+    100%{ box-shadow: 0 0 0 0 rgba(193,81,45,0); }
+  }
+
+  .chart{ display:flex; align-items:flex-end; gap:10px; height:120px; margin-top: 6px; }
+  .chart .bar-wrap{ flex:1; display:flex; flex-direction:column; align-items:center; gap:6px; }
+  .chart .bar{ width:100%; border-radius: 6px 6px 2px 2px; background: linear-gradient(180deg, var(--gold), var(--gold-dim)); min-height:3px; transition: height .5s cubic-bezier(.4,0,.2,1);}
+  .chart .bar-label{ font-size:0.68rem; color: var(--slate); font-family:'IBM Plex Mono'; }
+  .chart .bar-count{ font-size:0.7rem; color: var(--bone-dim); font-family:'IBM Plex Mono'; }
+
+  .reset-btn{
+    background:transparent; border:1px solid var(--line); color: var(--slate); font-size:0.75rem;
+    padding: 8px 12px; border-radius:8px; cursor:pointer; margin-top:6px;
+  }
+  .reset-btn:hover{ color: var(--clay); border-color: var(--clay); }
+
+  .empty{ color: var(--slate); font-size:0.85rem; text-align:center; padding: 26px 10px; }
+  .empty .empty-icon{ font-size:1.6rem; display:block; margin-bottom:8px; opacity:0.6; }
+
+  /* toast */
+  #toast{
+    position: fixed; bottom: 22px; left:50%; transform: translateX(-50%) translateY(20px);
+    background: var(--gold); color:#1B2338; padding: 12px 20px; border-radius: 10px;
+    font-weight:600; font-size:0.88rem; box-shadow: var(--shadow); opacity:0; pointer-events:none;
+    transition: all .3s ease; z-index: 999; max-width: 90%; text-align:center;
+  }
+  #toast.show{ opacity:1; transform: translateX(-50%) translateY(0); }
+
+  footer{ text-align:center; color: var(--slate); font-size:0.74rem; padding: 30px 20px 10px; }
+
+  @media (prefers-reduced-motion: reduce){
+    .horizon .sun, .chart .bar, section.active, .pulse-dot{ animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header>
+    <div class="brand">
+      <svg width="38" height="38" viewBox="0 0 40 40" fill="none">
+        <path d="M4 26C4 15 11 8 20 8C29 8 36 15 36 26" stroke="#E0A845" stroke-width="2.5" stroke-linecap="round"/>
+        <circle cx="20" cy="22" r="5" fill="#E0A845"/>
+        <line x1="2" y1="30" x2="38" y2="30" stroke="#5C7A5E" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <div>
+        <p class="display name">DawnWatch</p>
+        <p class="tagline">Community early warning for health &amp; livestock — IGAD region · <span class="pulse-count" id="headerCount">0 reports</span></p>
+      </div>
+    </div>
+    <nav class="tabs">
+      <button id="tab-report" class="active">Report</button>
+      <button id="tab-dashboard">Watch Dashboard</button>
+    </nav>
+  </header>
+
+  <div class="horizon-wrap">
+    <div class="horizon"><div class="sun" id="sun"></div></div>
+    <div class="horizon-label"><span>Calm</span><span>Watch</span><span>Alert</span></div>
+    <p class="horizon-status" id="horizonStatus">Loading regional risk…</p>
+  </div>
+
+  <!-- REPORT TAB -->
+  <section id="report" class="active">
+    <div class="card">
+      <p class="eyebrow">Field report</p>
+      <h2>Report something unusual</h2>
+      <p class="sub">Sick or dying animals, or people falling ill in your area. Every report helps responders see patterns before an outbreak grows.</p>
+
+      <div class="segmented">
+        <button data-type="livestock" class="active">🐐 Livestock</button>
+        <button data-type="human">🧑 Human illness</button>
+      </div>
+
+      <label class="field-label">Country / region</label>
+      <select id="regionSelect"></select>
+
+      <div id="speciesBlock">
+        <label class="field-label">Animal type</label>
+        <div class="chip-grid" id="speciesChips"></div>
+      </div>
+
+      <label class="field-label" id="symptomsLabel">What did you notice?</label>
+      <div class="chip-grid" id="symptomChips"></div>
+
+      <label class="field-label">How many affected?</label>
+      <div class="severity-row">
+        <button data-sev="1">Isolated case</button>
+        <button data-sev="2">A few cases</button>
+        <button data-sev="3">Many / spreading fast</button>
+      </div>
+
+      <label class="field-label">Notes (optional)</label>
+      <textarea id="notes" placeholder="Anything else responders should know — timing, location details, prior outbreaks…"></textarea>
+
+      <button class="submit-btn" id="submitBtn">Send report</button>
+
+      <p class="offline-note">Built for low-connectivity areas: this demo saves reports directly. In the field, reports would also be collectable by SMS or USSD (e.g. Africa's Talking) and sync automatically once a signal is available, so a report is never lost while a herder is out of network range.</p>
+    </div>
+
+    <div class="card">
+      <p class="eyebrow">Community feed</p>
+      <h2>Recent reports</h2>
+      <p class="sub">The latest submissions from your region and others.</p>
+      <div id="recentFeed"><p class="empty"><span class="empty-icon">🌅</span>No reports yet — be the first to send one.</p></div>
+    </div>
+  </section>
+
+  <!-- DASHBOARD TAB -->
+  <section id="dashboard">
+    <div class="stat-strip">
+      <div class="stat-card"><div class="num" id="statTotal">0</div><div class="lbl">Reports, 72h</div></div>
+      <div class="stat-card watch"><div class="num" id="statWatch">0</div><div class="lbl">Regions on watch</div></div>
+      <div class="stat-card alert"><div class="num" id="statAlert">0</div><div class="lbl">Regions on alert</div></div>
+    </div>
+
+    <div class="dash-grid">
+      <div class="card">
+        <p class="eyebrow">Live map</p>
+        <h2>Regional risk map</h2>
+        <p class="sub">Larger, redder halos mark regions with more weighted reports in the last 72 hours.</p>
+        <div id="map"></div>
+        <div class="legend">
+          <span><i style="background:var(--green)"></i>Calm</span>
+          <span><i style="background:var(--gold)"></i>Watch</span>
+          <span><i style="background:var(--clay)"></i>Alert</span>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <p class="eyebrow">Ranked</p>
+          <h2>Alert feed</h2>
+          <p class="sub">Regions ranked by current risk.</p>
+          <div id="alertFeed"><p class="empty">No data yet.</p></div>
+        </div>
+        <div class="card">
+          <p class="eyebrow">Trend</p>
+          <h2>Reports, last 7 days</h2>
+          <div class="chart" id="chart"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>About the risk score</h2>
+      <p class="sub" style="margin-bottom:0;">Each report is weighted by how many cases were seen and whether it's a human or animal illness, then summed per region over a rolling 72-hour window. This prototype uses a simple transparent formula so the logic is inspectable; a production version would add climate triggers (e.g. rainfall anomalies ahead of Rift Valley Fever), veterinary lab confirmations, and historical outbreak patterns.</p>
+      <button class="reset-btn" id="resetBtn">Clear demo data</button>
+    </div>
+  </section>
+
+  <footer>Prototype built for the IGAD Hackathon 2026 — Community-based early warning demo. Data in this demo is shared publicly across all visitors for demonstration purposes.</footer>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function(){
+  const COUNTRIES = {
+    'Djibouti':     [11.5721, 43.1456],
+    'Ethiopia':     [9.1450, 40.4897],
+    'Kenya':        [-0.0236, 37.9062],
+    'Somalia':      [5.1521, 46.1996],
+    'South Sudan':  [6.8770, 31.3070],
+    'Sudan':        [12.8628, 30.2176],
+    'Uganda':       [1.3733, 32.2903],
+    'Eritrea':      [15.1794, 39.7823]
+  };
+
+  const SPECIES = ['Cattle','Goats','Sheep','Camels','Poultry','Other'];
+
+  const SYMPTOMS = {
+    livestock: ['Sudden unexplained deaths','Abortion storm (multiple)','High fever','Mouth or foot lesions','Severe diarrhea','Staggering / neurological signs','Rapid spread across herd'],
+    human: ['Sudden high fever','Unexplained bleeding','Severe vomiting or diarrhea','Difficulty breathing','Unusual rash','Confusion or seizures','Cluster of similar cases nearby']
+  };
+
+  const state = {
+    type: 'livestock',
+    species: null,
+    symptoms: new Set(),
+    severity: null
+  };
+
+  const STORAGE_KEY = 'dawnwatch-reports';
+  const toastEl = document.getElementById('toast');
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    setTimeout(()=>toastEl.classList.remove('show'), 2600);
+  }
+
+  async function loadReports(){
+    try{
+      const res = await window.storage.get(STORAGE_KEY, true);
+      return res ? JSON.parse(res.value) : [];
+    }catch(e){ return []; }
+  }
+  async function saveReports(list){
+    try{
+      const res = await window.storage.set(STORAGE_KEY, JSON.stringify(list), true);
+      if(!res) console.error('Storage set returned null');
+    }catch(e){ console.error('Storage error', e); }
+  }
+
+  /* ---------- Tabs ---------- */
+  const tabReport = document.getElementById('tab-report');
+  const tabDashboard = document.getElementById('tab-dashboard');
+  const reportSection = document.getElementById('report');
+  const dashboardSection = document.getElementById('dashboard');
+  let mapInitialized = false;
+
+  tabReport.addEventListener('click', ()=>{
+    tabReport.classList.add('active'); tabDashboard.classList.remove('active');
+    reportSection.classList.add('active'); dashboardSection.classList.remove('active');
+  });
+  tabDashboard.addEventListener('click', ()=>{
+    tabDashboard.classList.add('active'); tabReport.classList.remove('active');
+    dashboardSection.classList.add('active'); reportSection.classList.remove('active');
+    if(!mapInitialized){ initMap(); mapInitialized = true; }
+    refreshDashboard();
+  });
+
+  /* ---------- Populate form ---------- */
+  const regionSelect = document.getElementById('regionSelect');
+  Object.keys(COUNTRIES).forEach(c=>{
+    const opt = document.createElement('option');
+    opt.value = c; opt.textContent = c;
+    regionSelect.appendChild(opt);
+  });
+
+  const speciesChips = document.getElementById('speciesChips');
+  const speciesBlock = document.getElementById('speciesBlock');
+  function renderSpeciesChips(){
+    speciesChips.innerHTML = '';
+    SPECIES.forEach(s=>{
+      const chip = document.createElement('button');
+      chip.className = 'chip'; chip.type='button'; chip.textContent = s;
+      chip.addEventListener('click', ()=>{
+        document.querySelectorAll('#speciesChips .chip').forEach(c=>c.classList.remove('selected'));
+        chip.classList.add('selected');
+        state.species = s;
+      });
+      speciesChips.appendChild(chip);
+    });
+  }
+  renderSpeciesChips();
+
+  const symptomChips = document.getElementById('symptomChips');
+  const symptomsLabel = document.getElementById('symptomsLabel');
+  function renderSymptomChips(){
+    symptomChips.innerHTML = '';
+    state.symptoms.clear();
+    SYMPTOMS[state.type].forEach(s=>{
+      const chip = document.createElement('button');
+      chip.className = 'chip'; chip.type='button'; chip.textContent = s;
+      chip.addEventListener('click', ()=>{
+        chip.classList.toggle('selected');
+        if(state.symptoms.has(s)) state.symptoms.delete(s); else state.symptoms.add(s);
+      });
+      symptomChips.appendChild(chip);
+    });
+  }
+  renderSymptomChips();
+
+  document.querySelectorAll('.segmented button').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      document.querySelectorAll('.segmented button').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      state.type = btn.dataset.type;
+      speciesBlock.style.display = state.type === 'livestock' ? 'block' : 'none';
+      symptomsLabel.textContent = state.type === 'livestock' ? 'What did you notice in the animals?' : 'What symptoms did you notice?';
+      renderSymptomChips();
+    });
+  });
+
+  document.querySelectorAll('.severity-row button').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      document.querySelectorAll('.severity-row button').forEach(b=>b.classList.remove('selected'));
+      btn.classList.add('selected');
+      state.severity = parseInt(btn.dataset.sev, 10);
+    });
+  });
+
+  /* ---------- Submit ---------- */
+  const submitBtn = document.getElementById('submitBtn');
+  submitBtn.addEventListener('click', async ()=>{
+    if(!state.severity){ toast('Please select how many are affected.'); return; }
+    if(state.type === 'livestock' && !state.species){ toast('Please select an animal type.'); return; }
+    if(state.symptoms.size === 0){ toast('Please select at least one symptom.'); return; }
+
+    submitBtn.disabled = true; submitBtn.textContent = 'Sending…';
+
+    const report = {
+      id: 'r_' + Date.now() + '_' + Math.random().toString(36).slice(2,7),
+      type: state.type,
+      region: regionSelect.value,
+      species: state.type === 'livestock' ? state.species : null,
+      symptoms: Array.from(state.symptoms),
+      severity: state.severity,
+      notes: document.getElementById('notes').value.trim(),
+      timestamp: Date.now()
+    };
+
+    const list = await loadReports();
+    list.push(report);
+    await saveReports(list);
+
+    toast('Report sent — thank you for keeping watch.');
+    document.querySelectorAll('#symptomChips .chip, #speciesChips .chip').forEach(c=>c.classList.remove('selected'));
+    document.querySelectorAll('.severity-row button').forEach(b=>b.classList.remove('selected'));
+    state.symptoms.clear(); state.species = null; state.severity = null;
+    document.getElementById('notes').value = '';
+
+    submitBtn.disabled = false; submitBtn.textContent = 'Send report';
+
+    renderRecentFeed(list);
+    updateHorizon(list);
+    updateHeaderCount(list);
+  });
+
+  /* ---------- Recent feed (report tab) ---------- */
+  function riskColor(tier){
+    return tier==='alert' ? 'var(--clay)' : tier==='watch' ? 'var(--gold)' : 'var(--green)';
+  }
+  function severityTier(sev){ return sev>=3 ? 'alert' : sev===2 ? 'watch' : 'calm'; }
+
+  function renderRecentFeed(list){
+    const feed = document.getElementById('recentFeed');
+    const sorted = [...list].sort((a,b)=>b.timestamp - a.timestamp).slice(0,8);
+    if(sorted.length === 0){ feed.innerHTML = '<p class="empty"><span class="empty-icon">🌅</span>No reports yet — be the first to send one.</p>'; return; }
+    feed.innerHTML = '';
+    sorted.forEach(r=>{
+      const div = document.createElement('div');
+      div.className = 'feed-item';
+      const tier = severityTier(r.severity);
+      const who = r.type === 'human' ? 'Human illness' : (r.species || 'Livestock');
+      div.innerHTML = `
+        <div class="feed-dot" style="background:${riskColor(tier)}"></div>
+        <div class="feed-body">
+          <b>${who} — ${r.region}</b>
+          <span>${r.symptoms.slice(0,2).join(', ')}${r.symptoms.length>2 ? '…' : ''} · ${timeAgo(r.timestamp)}</span>
+        </div>`;
+      feed.appendChild(div);
+    });
+  }
+
+  function timeAgo(ts){
+    const s = Math.floor((Date.now()-ts)/1000);
+    if(s<60) return 'just now';
+    if(s<3600) return Math.floor(s/60)+'m ago';
+    if(s<86400) return Math.floor(s/3600)+'h ago';
+    return Math.floor(s/86400)+'d ago';
+  }
+
+  function updateHeaderCount(list){
+    const windowMs = 1000*60*60*72;
+    const now = Date.now();
+    const recent = list.filter(r=> now - r.timestamp <= windowMs).length;
+    document.getElementById('headerCount').textContent = recent + (recent===1?' report':' reports') + ' · 72h';
+  }
+
+  /* ---------- Risk scoring ---------- */
+  function computeRegionScores(list){
+    const scores = {}; Object.keys(COUNTRIES).forEach(c=>scores[c]=0);
+    const windowMs = 1000*60*60*72;
+    const now = Date.now();
+    list.forEach(r=>{
+      if(now - r.timestamp > windowMs) return;
+      const mult = r.type === 'human' ? 1.3 : 1;
+      scores[r.region] = (scores[r.region]||0) + r.severity * mult;
+    });
+    return scores;
+  }
+  function tierFromScore(score){
+    if(score >= 7) return 'alert';
+    if(score >= 3) return 'watch';
+    return 'calm';
+  }
+
+  function updateHorizon(list){
+    const scores = computeRegionScores(list);
+    const tiers = Object.values(scores).map(tierFromScore);
+    let overall = 'calm';
+    if(tiers.includes('alert')) overall = 'alert';
+    else if(tiers.includes('watch')) overall = 'watch';
+
+    const sun = document.getElementById('sun');
+    const pos = overall==='alert' ? '86%' : overall==='watch' ? '55%' : '15%';
+    sun.style.left = pos;
+
+    const statusEl = document.getElementById('horizonStatus');
+    const msg = overall==='alert'
+      ? 'Regional status: <b>Alert</b> — one or more regions show a cluster of cases. Review the dashboard.'
+      : overall==='watch'
+      ? 'Regional status: <b>Watch</b> — early signals detected in at least one region.'
+      : 'Regional status: <b>Calm</b> — no elevated clusters in the last 72 hours.';
+    statusEl.innerHTML = msg;
+  }
+
+  /* ---------- Dashboard: map ---------- */
+  let map, markerLayer, haloLayer;
+  function initMap(){
+    map = L.map('map', { scrollWheelZoom:false }).setView([6, 40], 4.4);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 10
+    }).addTo(map);
+    haloLayer = L.layerGroup().addTo(map);
+    markerLayer = L.layerGroup().addTo(map);
+  }
+
+  function jitter(coord, seed){
+    const r = (n)=> (Math.sin(n)*10000) % 1;
+    const dx = (r(seed)-0.5) * 1.6;
+    const dy = (r(seed*1.7)-0.5) * 1.6;
+    return [coord[0]+dy, coord[1]+dx];
+  }
+
+  function colorForTier(tier){
+    return tier==='alert' ? '#C1512D' : tier==='watch' ? '#E0A845' : '#5C7A5E';
+  }
+
+  function renderMap(list, scores){
+    haloLayer.clearLayers();
+    markerLayer.clearLayers();
+
+    Object.entries(scores).forEach(([region, score])=>{
+      const tier = tierFromScore(score);
+      const center = COUNTRIES[region];
+      const radius = 40000 + Math.min(score, 15) * 22000;
+      L.circle(center, {
+        radius, color: colorForTier(tier), weight:1, fillColor: colorForTier(tier), fillOpacity: score>0 ? 0.22 : 0.05
+      }).addTo(haloLayer);
+    });
+
+    list.forEach((r, i)=>{
+      const base = COUNTRIES[r.region];
+      if(!base) return;
+      const pos = jitter(base, i+1);
+      const tier = severityTier(r.severity);
+      const marker = L.circleMarker(pos, {
+        radius: 5, color:'#1B2338', weight:1, fillColor: colorForTier(tier), fillOpacity: 0.95
+      }).addTo(markerLayer);
+      const who = r.type==='human' ? 'Human illness' : (r.species||'Livestock');
+      marker.bindPopup(`<b>${who}</b><br>${r.region}<br>${r.symptoms.join(', ')}<br><span style="color:#888">${timeAgo(r.timestamp)}</span>`);
+    });
+  }
+
+  /* ---------- Dashboard: alert feed ---------- */
+  function renderAlertFeed(scores){
+    const feed = document.getElementById('alertFeed');
+    const rows = Object.entries(scores)
+      .map(([region, score])=>({region, score, tier: tierFromScore(score)}))
+      .sort((a,b)=> b.score - a.score);
+
+    if(rows.every(r=>r.score===0)){
+      feed.innerHTML = '<p class="empty"><span class="empty-icon">🕊️</span>No reports in the last 72 hours.</p>'; return;
+    }
+    feed.innerHTML = '';
+    rows.forEach(r=>{
+      const div = document.createElement('div');
+      div.className = `alert-row ${r.tier}`;
+      div.innerHTML = `
+        <div>
+          <div class="region">${r.tier==='alert' ? '<span class="pulse-dot"></span>' : ''}${r.region}</div>
+          <div class="meta">weighted score ${r.score.toFixed(1)}</div>
+        </div>
+        <div class="badge ${r.tier}">${r.tier}</div>`;
+      feed.appendChild(div);
+    });
+  }
+
+  /* ---------- Dashboard: stat strip ---------- */
+  function renderStats(list, scores){
+    const windowMs = 1000*60*60*72;
+    const now = Date.now();
+    const total = list.filter(r=> now - r.timestamp <= windowMs).length;
+    const tiers = Object.values(scores).map(tierFromScore);
+    document.getElementById('statTotal').textContent = total;
+    document.getElementById('statWatch').textContent = tiers.filter(t=>t==='watch').length;
+    document.getElementById('statAlert').textContent = tiers.filter(t=>t==='alert').length;
+  }
+
+  /* ---------- Dashboard: chart ---------- */
+  function renderChart(list){
+    const chart = document.getElementById('chart');
+    const days = [];
+    for(let i=6;i>=0;i--){
+      const d = new Date(Date.now() - i*86400000);
+      days.push({ date:d, count:0 });
+    }
+    list.forEach(r=>{
+      const rd = new Date(r.timestamp);
+      days.forEach(day=>{ if(rd.toDateString()===day.date.toDateString()) day.count++; });
+    });
+    const max = Math.max(1, ...days.map(d=>d.count));
+    chart.innerHTML = '';
+    days.forEach(d=>{
+      const wrap = document.createElement('div');
+      wrap.className = 'bar-wrap';
+      const heightPct = Math.max(4, (d.count/max)*100);
+      wrap.innerHTML = `
+        <div class="bar-count">${d.count}</div>
+        <div class="bar" style="height:${heightPct}%; ${d.count>=max && max>0 ? 'background:linear-gradient(180deg, var(--clay), #8f3c20)' : ''}"></div>
+        <div class="bar-label">${d.date.toLocaleDateString(undefined,{weekday:'short'})}</div>`;
+      chart.appendChild(wrap);
+    });
+  }
+
+  async function refreshDashboard(){
+    const list = await loadReports();
+    const scores = computeRegionScores(list);
+    if(map) renderMap(list, scores);
+    renderAlertFeed(scores);
+    renderStats(list, scores);
+    renderChart(list);
+    updateHorizon(list);
+    updateHeaderCount(list);
+  }
+
+  document.getElementById('resetBtn').addEventListener('click', async ()=>{
+    await saveReports([]);
+    toast('Demo data cleared.');
+    refreshDashboard();
+    renderRecentFeed([]);
+  });
+
+  /* ---------- Init ---------- */
+  (async function init(){
+    const list = await loadReports();
+    renderRecentFeed(list);
+    updateHorizon(list);
+    updateHeaderCount(list);
+  })();
+})();
+</script>
+</body>
+</html>
